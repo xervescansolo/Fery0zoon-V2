@@ -1,6 +1,6 @@
 # Fery0zoon™ V2 — Commands by nyxora_xd
 
-**1010 commands** • prefix `&` • footer: Fery0zoon™ - nyxora_xd
+**1018 commands** • prefix `&` • footer: Fery0zoon™ - nyxora_xd
 
 ## Main (46)
 
@@ -529,7 +529,7 @@
 - `/logs test` — Send a test log message
 - `/logs voice` — Toggle voice join/leave/move logs
 
-## Tickets (17)
+## Tickets (18)
 
 - `/ticket add` — Add a member to this ticket
 - `/ticket claim` — Claim this ticket as support
@@ -538,6 +538,7 @@
 - `/ticket delete` — Delete this ticket channel (staff)
 - `/ticket list` — List open tickets in this server
 - `/ticket open` — Open a support ticket
+- `/ticket setup` — Setup tickets: category + panel (admin)
 - `/ticket panel` — Post the ticket panel in a channel
 - `/ticket remove` — Remove a member from this ticket
 - `/ticket rename` — Rename this ticket channel
@@ -618,12 +619,13 @@
 - `/welcome setup` — Set welcome channel and enable
 - `/welcome test` — Preview the welcome message and card
 
-## Leveling (22)
+## Leveling (23)
 
 - `/level announce` — Level-up announce channel (admin)
 - `/level config` — Show leveling config
 - `/level cooldown` — Seconds between XP gains (admin)
 - `/level disable` — Disable leveling (admin)
+- `/level setup` — Setup leveling, optional level-up channel (admin)
 - `/level enable` — Enable leveling (admin)
 - `/level give` — Give XP to a member (admin)
 - `/level ignore` — Toggle XP in a channel (admin)
@@ -643,7 +645,7 @@
 - `/level xp` — XP needed for a level
 - `/level xprange` — Min/max XP per message (admin)
 
-## Applications (14)
+## Applications (18)
 
 - `/apply accept` — Accept an application (admin)
 - `/apply acceptrole` — Role given on accept (admin)
@@ -651,6 +653,10 @@
 - `/apply cooldown` — Days between applications (admin)
 - `/apply deny` — Deny an application (admin)
 - `/apply mine` — Your latest application status
+- `/apply setup` — Setup applications + post panel here (admin)
+- `/apply config` — Show application setup (admin)
+- `/apply enable` — Open applications (admin)
+- `/apply disable` — Close applications (admin)
 - `/apply panel` — Post the apply panel (admin)
 - `/apply pending` — Pending applications (admin)
 - `/apply questions` — Show application questions
@@ -712,11 +718,13 @@
 - `/tempvoice unban` — Unban someone from your temp channel
 - `/tempvoice unlock` — Unlock your temp channel
 
-## Invites (10)
+## Invites (12)
 
 - `/invites add` — Add invites to a member (admin)
 - `/invites count` — Invite count for a member
 - `/invites disable` — Disable invite tracking (admin)
+- `/invites setup` — Setup invite tracking, optional log channel (admin)
+- `/invites config` — Show invite tracking setup (admin)
 - `/invites enable` — Enable invite tracking (admin)
 - `/invites leaderboard` — Top inviters
 - `/invites links` — Server invite links

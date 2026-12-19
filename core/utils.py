@@ -133,6 +133,9 @@ CUSTOM_EMOJI_MAP = {
     "📥": "inbox", "🏷️": "tag", "⏲️": "stopwatch", "🔐": "lock",
     "👢": "user_xmark", "🔇": "volume_xmark", "🎚️": "sliders",
     "📌": "thumbtack", "🔁": "repeat", "⏰": "clock",
+    "✏️": "pen_to_square", "✏": "pen_to_square", "🔤": "font",
+    "🛠️": "screwdriver_wrench", "🛠": "screwdriver_wrench",
+    "👍": "thumbs_up", "👎": "thumbs_down",
 }
 
 

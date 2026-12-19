@@ -331,6 +331,39 @@ class TicketsCog(commands.Cog):
             return None
         return row
 
+    @ticket_group.command(name="setup", description="Setup tickets: category + panel (admin)")
+    async def setup_cmd(self, ctx, panel_channel: discord.TextChannel | None = None,
+                        support_role: discord.Role | None = None):
+        if not await self._admin(ctx):
+            return
+        config = self.config(ctx.guild.id)
+        category = ctx.guild.get_channel(int(config.get("category_id") or 0))
+        if not isinstance(category, discord.CategoryChannel):
+            try:
+                category = await ctx.guild.create_category(
+                    "🎫 Tickets", reason="Ticket setup by nyxora_xd bot")
+            except discord.HTTPException as exc:
+                return await utils.error(ctx, f"Could not create category: {exc}")
+            config["category_id"] = category.id
+        if support_role is not None:
+            config["support_role"] = support_role.id
+        self.save(ctx.guild.id, config)
+        target = panel_channel or ctx.channel
+        embed = utils.make_embed(
+            self.bot, ctx.author.id, "🎫 Support Tickets",
+            config.get("panel_message") or DEFAULTS["panel_message"])
+        try:
+            await target.send(view=utils.embed_to_layout(
+                [embed], view=TicketPanelView(self)))
+        except discord.HTTPException as exc:
+            return await utils.error(ctx, f"Could not post panel: {exc}")
+        role = ctx.guild.get_role(int(config.get("support_role") or 0))
+        await utils.ok(ctx, "🎫 Tickets setup done",
+                       f"Panel is live in {target.mention}. New tickets open "
+                       f"under **{category.name}**.\n"
+                       f"Support role: {role.mention if role else 'not set — `/ticket setsupportrole`'}. "
+                       "Tune it: `/ticket config`, `/ticket setlimit`.")
+
     @ticket_group.command(name="panel", description="Post the ticket panel in a channel")
     async def ticket_panel(self, ctx, channel: discord.TextChannel | None = None):
         if not await self._admin(ctx):

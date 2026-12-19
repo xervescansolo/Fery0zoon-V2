@@ -58,6 +58,9 @@ class ApplicationsCog(commands.Cog):
         return self.bot.db.set_config("applications_config", guild_id, cfg)
 
     async def submit(self, interaction, guild_id, answers):
+        if not self.config(guild_id).get("enabled", True):
+            return await interaction.response.send_message(
+                "Applications are closed right now.", ephemeral=True)
         cfg = self.config(guild_id)
         recent = self.bot.db.one(
             "SELECT * FROM applications WHERE guild_id=? AND user_id=?"
@@ -92,6 +95,63 @@ class ApplicationsCog(commands.Cog):
     async def _admin(self, ctx):
         return await pro.require_perm(ctx, "manage_guild")
 
+    @apply_group.command(name="setup", description="Setup applications + post panel here (admin)")
+    async def setup_cmd(self, ctx, review_channel: discord.TextChannel | None = None):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id); cfg["enabled"] = True
+        if review_channel is not None:
+            cfg["review_channel"] = review_channel.id
+        elif not cfg.get("review_channel"):
+            cfg["review_channel"] = ctx.channel.id
+        self.save(ctx.guild.id, cfg)
+        embed = utils.make_embed(self.bot, ctx.author.id, "📋 Staff applications",
+                                 "Want to join the team? Tap **Apply** and answer "
+                                 "a few questions.")
+        try:
+            await ctx.channel.send(view=utils.embed_to_layout(
+                [embed], view=ApplyView(self, ctx.guild.id)))
+        except discord.HTTPException as exc:
+            return await utils.error(ctx, f"Could not post panel: {exc}")
+        review = ctx.guild.get_channel(int(cfg["review_channel"]))
+        await utils.ok(ctx, "📋 Applications setup done",
+                       f"Panel is live here. Reviews go to "
+                       f"{review.mention if review else 'the review channel'}.\n"
+                       "Tune it: `/apply config`, `/apply addquestion`, "
+                       "`/apply acceptrole`.")
+
+    @apply_group.command(name="config", description="Show application setup (admin)")
+    async def config_cmd(self, ctx):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id)
+        role = ctx.guild.get_role(int(cfg.get("accept_role") or 0))
+        await utils.reply(ctx, embed=utils.make_embed(
+            self.bot, ctx.author.id, "📋 Applications config",
+            pro.config_lines([
+                ("Enabled", pro.on_off(bool(cfg.get("enabled", True)))),
+                ("Review channel", pro.channel_ref(ctx.guild, cfg.get("review_channel"))),
+                ("Accept role", role.mention if role else "None"),
+                ("Questions", str(len(cfg.get("questions") or []))),
+                ("Cooldown", f"{cfg.get('cooldown_days', 7)} days"),
+            ])))
+
+    @apply_group.command(name="enable", description="Open applications (admin)")
+    async def enable(self, ctx):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id); cfg["enabled"] = True
+        self.save(ctx.guild.id, cfg)
+        await utils.ok(ctx, "📋 Applications", "Applications are **open**.")
+
+    @apply_group.command(name="disable", description="Close applications (admin)")
+    async def disable(self, ctx):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id); cfg["enabled"] = False
+        self.save(ctx.guild.id, cfg)
+        await utils.ok(ctx, "📋 Applications", "Applications are **closed**.")
+
     @apply_group.command(name="panel", description="Post the apply panel (admin)")
     async def panel(self, ctx, channel: discord.TextChannel | None = None):
         if not await self._admin(ctx):
@@ -109,6 +169,8 @@ class ApplicationsCog(commands.Cog):
         if not await pro.require_guild(ctx):
             return
         cfg = self.config(ctx.guild.id)
+        if not cfg.get("enabled", True):
+            return await utils.error(ctx, "Applications are closed right now.")
         cur = self.bot.db.execute(
             "INSERT INTO applications(guild_id,user_id,answers,created_at)"
             " VALUES(?,?,?,?)", (ctx.guild.id, ctx.author.id, answers[:4000], time.time()))

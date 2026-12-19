@@ -258,6 +258,21 @@ class LevelingCog(commands.Cog):
             " level=excluded.level", (ctx.guild.id, user.id, xp, level))
         await utils.ok(ctx, "⭐ Level set", f"<@{user.id}> is now level **{level}**.")
 
+    @level_group.command(name="setup", description="Setup leveling, optional level-up channel (admin)")
+    async def setup_cmd(self, ctx, channel: discord.TextChannel | None = None):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id); cfg["enabled"] = True
+        if channel is not None:
+            cfg["announce_channel"] = channel.id
+        self.save(ctx.guild.id, cfg)
+        where = (f"Level-ups announce in {channel.mention}." if channel
+                 else "Level-ups announce in the channel they happen in.")
+        await utils.ok(ctx, "⭐ Leveling setup done",
+                       f"Leveling is **on**. {where}\n"
+                       "Tune it: `/level config`, `/level multiplier`, "
+                       "`/level role`.")
+
     @level_group.command(name="enable", description="Enable leveling (admin)")
     async def enable(self, ctx):
         if not await self._admin(ctx):

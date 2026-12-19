@@ -182,6 +182,34 @@ class InvitesCog(commands.Cog):
         self.save(ctx.guild.id, cfg)
         await utils.ok(ctx, "🔗 Join message", text[:500])
 
+    @invites_group.command(name="setup", description="Setup invite tracking, optional log channel (admin)")
+    async def setup_cmd(self, ctx, log_channel: discord.TextChannel | None = None):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id); cfg["enabled"] = True
+        if log_channel is not None:
+            cfg["log_channel"] = log_channel.id
+        self.save(ctx.guild.id, cfg)
+        await self.snapshot(ctx.guild)
+        where = (f"Join logs go to {log_channel.mention}." if log_channel
+                 else "No log channel yet — `/invites logchannel` to add one.")
+        await utils.ok(ctx, "🔗 Invites setup done",
+                       f"Invite tracking is **on**. {where}\n"
+                       "Check: `/invites config`, `/invites leaderboard`.")
+
+    @invites_group.command(name="config", description="Show invite tracking setup (admin)")
+    async def config_cmd(self, ctx):
+        if not await self._admin(ctx):
+            return
+        cfg = self.config(ctx.guild.id)
+        await utils.reply(ctx, embed=utils.make_embed(
+            self.bot, ctx.author.id, "🔗 Invites config",
+            pro.config_lines([
+                ("Enabled", pro.on_off(bool(cfg.get("enabled", True)))),
+                ("Log channel", pro.channel_ref(ctx.guild, cfg.get("log_channel"))),
+                ("Join message", (cfg.get("welcome_message") or "Default")[:120]),
+            ])))
+
     @invites_group.command(name="enable", description="Enable invite tracking (admin)")
     async def enable(self, ctx):
         if not await self._admin(ctx):
