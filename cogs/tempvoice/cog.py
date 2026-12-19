@@ -161,6 +161,79 @@ class TempVoiceCog(commands.Cog):
             await channel.delete(reason="Owner deleted temp channel")
             await utils.ok(ctx, "🔊 Deleted", "Your temp channel was deleted.")
 
+    # ------------------------------------------------------- setup (admin)
+    DEFAULTS = {"j2c_channel": 0, "j2c_category": 0,
+                "name_format": "{user}'s channel", "default_limit": 0}
+
+    def _config(self, guild_id):
+        return self.bot.db.get_config("tempvoice_config", guild_id, self.DEFAULTS)
+
+    def _save(self, guild_id, config):
+        return self.bot.db.set_config("tempvoice_config", guild_id, config)
+
+    @tv_group.command(name="setup", description="Setup join-to-create (auto-creates if no channel given)")
+    async def setup_cmd(self, ctx, channel: discord.VoiceChannel | None = None):
+        if not await pro.require_perm(ctx, "manage_guild"):
+            return
+        config = self._config(ctx.guild.id)
+        if channel is None:
+            category = await ctx.guild.create_category(
+                "🔊 Temp Voice", reason="TempVoice setup by nyxora_xd bot")
+            channel = await ctx.guild.create_voice_channel(
+                "➕ Join to Create", category=category,
+                reason="TempVoice setup")
+            config["j2c_category"] = category.id
+        elif channel.category is not None:
+            config["j2c_category"] = channel.category.id
+        config["j2c_channel"] = channel.id
+        self._save(ctx.guild.id, config)
+        await utils.ok(ctx, "🔊 TempVoice setup done",
+                       f"Join **{channel.name}** and your personal channel "
+                       f"will be created automatically.\n"
+                       f"Controls: `/tempvoice lock`, `limit`, `rename`, `kick`.")
+
+    @tv_group.command(name="config", description="Show TempVoice setup")
+    async def config_cmd(self, ctx):
+        if not await pro.require_guild(ctx):
+            return
+        config = self._config(ctx.guild.id)
+        j2c = ctx.guild.get_channel(int(config.get("j2c_channel") or 0))
+        await utils.reply(ctx, embed=utils.make_embed(
+            self.bot, ctx.author.id, "🔊 TempVoice config",
+            pro.config_lines([
+                ("Join-to-create", j2c.name if j2c else "Not set — run /tempvoice setup"),
+                ("Name format", f"`{config.get('name_format')}`"),
+                ("Default limit", str(config.get("default_limit") or "None")),
+            ])))
+
+    @tv_group.command(name="disable", description="Disable join-to-create")
+    async def disable_cmd(self, ctx):
+        if not await pro.require_perm(ctx, "manage_guild"):
+            return
+        config = self._config(ctx.guild.id)
+        config["j2c_channel"] = 0
+        self._save(ctx.guild.id, config)
+        await utils.ok(ctx, "🔊 TempVoice", "Join-to-create disabled.")
+
+    @tv_group.command(name="nameformat", description="Temp channel name format, use {user}")
+    async def nameformat_cmd(self, ctx, *, format_text: str):
+        if not await pro.require_perm(ctx, "manage_guild"):
+            return
+        config = self._config(ctx.guild.id)
+        config["name_format"] = format_text[:100]
+        self._save(ctx.guild.id, config)
+        await utils.ok(ctx, "🔊 Name format", f"New channels: `{config['name_format']}`")
+
+    @tv_group.command(name="defaultlimit", description="Default user limit for new temp channels")
+    async def defaultlimit_cmd(self, ctx, amount: int):
+        if not await pro.require_perm(ctx, "manage_guild"):
+            return
+        config = self._config(ctx.guild.id)
+        config["default_limit"] = max(0, min(amount, 99))
+        self._save(ctx.guild.id, config)
+        await utils.ok(ctx, "🔊 Default limit",
+                       f"New temp channels: **{config['default_limit'] or 'none'}**")
+
 
 async def setup(bot):
     await bot.add_cog(TempVoiceCog(bot))
