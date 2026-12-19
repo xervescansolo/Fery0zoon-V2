@@ -1,6 +1,6 @@
 # Fery0zoon™ V2 — Commands by nyxora_xd
 
-**1009 commands** • prefix `&` • footer: Fery0zoon™ - nyxora_xd
+**1010 commands** • prefix `&` • footer: Fery0zoon™ - nyxora_xd
 
 ## Main (46)
 
@@ -696,6 +696,7 @@
 - `/tempvoice bitrate` — Set channel bitrate kbps
 - `/tempvoice claim` — Claim an ownerless temp channel
 - `/tempvoice delete` — Delete your temp channel
+- `/tempvoice panel` — Post the voice control panel
 - `/tempvoice setup` — Setup join-to-create (auto-creates category + channel)
 - `/tempvoice config` — Show TempVoice setup
 - `/tempvoice disable` — Disable join-to-create

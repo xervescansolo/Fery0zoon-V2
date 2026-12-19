@@ -187,6 +187,15 @@ class TempVoiceCog(commands.Cog):
             config["j2c_category"] = channel.category.id
         config["j2c_channel"] = channel.id
         self._save(ctx.guild.id, config)
+        try:
+            interface = await ctx.guild.create_text_channel(
+                "🎙️-voice-panel", category=channel.category,
+                reason="TempVoice panel")
+            await interface.send(
+                embed=_panel_embed(self.bot, ctx.guild),
+                view=TempVoicePanel(self))
+        except Exception:
+            pass
         await utils.ok(ctx, "🔊 TempVoice setup done",
                        f"Join **{channel.name}** and your personal channel "
                        f"will be created automatically.\n"
@@ -224,6 +233,13 @@ class TempVoiceCog(commands.Cog):
         self._save(ctx.guild.id, config)
         await utils.ok(ctx, "🔊 Name format", f"New channels: `{config['name_format']}`")
 
+    @tv_group.command(name="panel", description="Post the voice control panel here")
+    async def panel_cmd(self, ctx):
+        if not await pro.require_perm(ctx, "manage_guild"):
+            return
+        await utils.reply(ctx, embed=_panel_embed(self.bot, ctx.guild),
+                          view=TempVoicePanel(self))
+
     @tv_group.command(name="defaultlimit", description="Default user limit for new temp channels")
     async def defaultlimit_cmd(self, ctx, amount: int):
         if not await pro.require_perm(ctx, "manage_guild"):
@@ -235,5 +251,225 @@ class TempVoiceCog(commands.Cog):
                        f"New temp channels: **{config['default_limit'] or 'none'}**")
 
 
+# ------------------------------------------------------------ control panel
+def _panel_embed(bot, guild):
+    return utils.make_embed(
+        bot, 0, "🎙️ Voice Channel Control Panel",
+        "Join **➕ Join to Create** to get your own voice channel, then "
+        "control it with the buttons below.\n\n"
+        "🔒 Lock / 🔓 Unlock • 🙈 Hide / 👁️ Unhide\n"
+        "👥 Limit • ✏️ Rename • 🎧 Bitrate\n"
+        "📨 Invite • 🔨 Ban • ✅ Permit\n"
+        "👑 Claim • 🔄 Transfer • 🗑️ Delete")
+
+
+class _TextModal(discord.ui.Modal):
+    label = "Value"
+    placeholder = ""
+
+    def __init__(self, cog, channel):
+        super().__init__(title=self.title_text)
+        self.cog = cog
+        self.channel = channel
+        self.field = discord.ui.TextInput(
+            label=self.label, placeholder=self.placeholder, required=True)
+        self.add_item(self.field)
+
+
+class LimitModal(_TextModal):
+    title_text = "Set User Limit"; label = "Limit (0 = none)"; placeholder = "5"
+    async def on_submit(self, interaction):
+        try:
+            amount = max(0, min(int(self.field.value), 99))
+        except ValueError:
+            return await interaction.response.send_message("Number dalo vro.", ephemeral=True)
+        await self.channel.edit(user_limit=amount)
+        await interaction.response.send_message(f"👥 Limit: **{amount or 'none'}**", ephemeral=True)
+
+
+class RenameModal(_TextModal):
+    title_text = "Rename Channel"; label = "New name"; placeholder = "My Lounge"
+    async def on_submit(self, interaction):
+        await self.channel.edit(name=self.field.value[:90])
+        await interaction.response.send_message("✏️ Renamed.", ephemeral=True)
+
+
+class BitrateModal(_TextModal):
+    title_text = "Set Bitrate"; label = "Bitrate kbps (8-96)"; placeholder = "64"
+    async def on_submit(self, interaction):
+        try:
+            kbps = max(8, min(int(self.field.value), 96))
+        except ValueError:
+            return await interaction.response.send_message("Number dalo vro.", ephemeral=True)
+        await self.channel.edit(bitrate=kbps * 1000)
+        await interaction.response.send_message(f"🎧 Bitrate: **{kbps}kbps**", ephemeral=True)
+
+
+class MemberModal(_TextModal):
+    label = "Member ID or @mention"; placeholder = "123456789012345678"
+    action = "permit"
+    async def on_submit(self, interaction):
+        raw = "".join(c for c in self.field.value if c.isdigit())
+        member = interaction.guild.get_member(int(raw)) if raw else None
+        if member is None:
+            return await interaction.response.send_message("Member nahi mila.", ephemeral=True)
+        if self.action == "ban":
+            await self.channel.set_permissions(member, connect=False)
+            if member.voice and member.voice.channel == self.channel:
+                await member.move_to(None)
+            msg = f"🔨 {member.mention} banned from your channel."
+        elif self.action == "transfer":
+            self.cog.bot.db.execute(
+                "UPDATE temp_voice_channels SET owner_id=? WHERE channel_id=?",
+                (member.id, self.channel.id))
+            msg = f"🔄 Ownership transferred to {member.mention}."
+        elif self.action == "invite":
+            await self.channel.set_permissions(member, connect=True, view_channel=True)
+            try:
+                await member.send(f"📨 You were invited to **{self.channel.name}** "
+                                  f"in **{interaction.guild.name}**.")
+            except Exception:
+                pass
+            msg = f"📨 {member.mention} invited."
+        else:
+            await self.channel.set_permissions(member, connect=True, view_channel=True)
+            msg = f"✅ {member.mention} permitted."
+        await interaction.response.send_message(msg, ephemeral=True)
+
+
+class BanModal(MemberModal):
+    title_text = "Ban a Member"; action = "ban"
+class PermitModal(MemberModal):
+    title_text = "Permit a Member"; action = "permit"
+class InviteModal(MemberModal):
+    title_text = "Invite a Member"; action = "invite"
+class TransferModal(MemberModal):
+    title_text = "Transfer Ownership"; action = "transfer"
+
+
+class TempVoicePanel(discord.ui.View):
+    def __init__(self, cog):
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    def _owned(self, interaction):
+        row = self.cog.bot.db.one(
+            "SELECT * FROM temp_voice_channels WHERE owner_id=? AND guild_id=?",
+            (interaction.user.id, interaction.guild.id))
+        if not row:
+            return None
+        return interaction.guild.get_channel(int(row["channel_id"]))
+
+    async def _need(self, interaction):
+        channel = self._owned(interaction)
+        if channel is None:
+            await interaction.response.send_message(
+                "Pehle ➕ Join to Create join karke apna channel banao.",
+                ephemeral=True)
+        return channel
+
+    @discord.ui.button(label="Lock", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="fery_tv:lock", row=0)
+    async def lock_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await ch.set_permissions(interaction.guild.default_role, connect=False)
+            await interaction.response.send_message("🔒 Locked.", ephemeral=True)
+
+    @discord.ui.button(label="Unlock", emoji="🔓", style=discord.ButtonStyle.secondary, custom_id="fery_tv:unlock", row=0)
+    async def unlock_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await ch.set_permissions(interaction.guild.default_role, connect=True)
+            await interaction.response.send_message("🔓 Unlocked.", ephemeral=True)
+
+    @discord.ui.button(label="Hide", emoji="🙈", style=discord.ButtonStyle.secondary, custom_id="fery_tv:hide", row=0)
+    async def hide_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await ch.set_permissions(interaction.guild.default_role, view_channel=False)
+            await interaction.response.send_message("🙈 Hidden.", ephemeral=True)
+
+    @discord.ui.button(label="Unhide", emoji="👁️", style=discord.ButtonStyle.secondary, custom_id="fery_tv:unhide", row=0)
+    async def unhide_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await ch.set_permissions(interaction.guild.default_role, view_channel=True)
+            await interaction.response.send_message("👁️ Visible.", ephemeral=True)
+
+    @discord.ui.button(label="Limit", emoji="👥", style=discord.ButtonStyle.secondary, custom_id="fery_tv:limit", row=1)
+    async def limit_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(LimitModal(self.cog, ch))
+
+    @discord.ui.button(label="Rename", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="fery_tv:rename", row=1)
+    async def rename_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(RenameModal(self.cog, ch))
+
+    @discord.ui.button(label="Bitrate", emoji="🎧", style=discord.ButtonStyle.secondary, custom_id="fery_tv:bitrate", row=1)
+    async def bitrate_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(BitrateModal(self.cog, ch))
+
+    @discord.ui.button(label="Invite", emoji="📨", style=discord.ButtonStyle.secondary, custom_id="fery_tv:invite", row=1)
+    async def invite_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(InviteModal(self.cog, ch))
+
+    @discord.ui.button(label="Ban", emoji="🔨", style=discord.ButtonStyle.secondary, custom_id="fery_tv:ban", row=2)
+    async def ban_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(BanModal(self.cog, ch))
+
+    @discord.ui.button(label="Permit", emoji="✅", style=discord.ButtonStyle.secondary, custom_id="fery_tv:permit", row=2)
+    async def permit_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(PermitModal(self.cog, ch))
+
+    @discord.ui.button(label="Claim", emoji="👑", style=discord.ButtonStyle.secondary, custom_id="fery_tv:claim", row=2)
+    async def claim_b(self, interaction, button):
+        voice = interaction.user.voice
+        if not voice or not voice.channel:
+            return await interaction.response.send_message(
+                "Pehle temp channel join karo.", ephemeral=True)
+        ch = voice.channel
+        row = self.cog.bot.db.one(
+            "SELECT * FROM temp_voice_channels WHERE channel_id=?", (ch.id,))
+        if not row:
+            return await interaction.response.send_message(
+                "Ye temp channel nahi hai.", ephemeral=True)
+        owner = interaction.guild.get_member(int(row["owner_id"]))
+        if owner and owner.voice and owner.voice.channel == ch:
+            return await interaction.response.send_message(
+                "Owner abhi channel me hai.", ephemeral=True)
+        self.cog.bot.db.execute(
+            "UPDATE temp_voice_channels SET owner_id=? WHERE channel_id=?",
+            (interaction.user.id, ch.id))
+        await interaction.response.send_message("👑 Channel claimed.", ephemeral=True)
+
+    @discord.ui.button(label="Transfer", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="fery_tv:transfer", row=2)
+    async def transfer_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            await interaction.response.send_modal(TransferModal(self.cog, ch))
+
+    @discord.ui.button(label="Delete", emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="fery_tv:delete", row=3)
+    async def delete_b(self, interaction, button):
+        ch = await self._need(interaction)
+        if ch:
+            self.cog.bot.db.execute(
+                "DELETE FROM temp_voice_channels WHERE channel_id=?", (ch.id,))
+            await interaction.response.send_message("🗑️ Deleted.", ephemeral=True)
+            await ch.delete(reason="Owner deleted temp channel")
+
+
 async def setup(bot):
-    await bot.add_cog(TempVoiceCog(bot))
+    cog = TempVoiceCog(bot)
+    await bot.add_cog(cog)
+    bot.add_view(TempVoicePanel(cog))
