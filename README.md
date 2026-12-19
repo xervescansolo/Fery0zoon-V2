@@ -9,7 +9,7 @@ User Install + Guild Install, Components V2 container style, and
 - **Leveling** — XP from messages and voice, rank cards, leaderboards,
   level role rewards, multipliers, announce channel
 - **Music** — Lavalink player: play, queue, loop, shuffle, filters,
-  autoplay, 24/7 mode (needs your own Lavalink server, see below)
+  autoplay, 24/7 mode (default Lavalink node included, see below)
 - **ModMail** — users DM the bot, staff reply from private threads
 - **Applications** — apply panel with form, questions, accept/deny review
 - **Suggestions** — vote buttons, discussion threads, approve/deny
@@ -42,17 +42,23 @@ to change the stream link).
 
 ## Music setup (Lavalink)
 
-Music needs a Lavalink server; without one, music commands explain
-what is missing instead of faking playback.
+Music works out of the box: `.env.example` (and the code default, if
+your `.env` has no `LAVALINK_HOST` line at all) points at a shared
+public Lavalink v4 node over HTTPS (port 443, `LAVALINK_SECURE=1`).
+Just start the bot and try `/music play`.
 
-1. Install Java 17+ and download `Lavalink.jar` from the Lavalink
-   releases page.
-2. Create `application.yml` next to it with a password and port 2333.
-3. Run `java -jar Lavalink.jar`.
-4. In `.env` set `LAVALINK_HOST=127.0.0.1`, `LAVALINK_PORT=2333`,
-   `LAVALINK_PASSWORD=<your password>`, `LAVALINK_SECURE=0`
-   (use `1` only behind HTTPS).
-5. Restart the bot and try `/music play`.
+Want your own node instead? Set all four lines in `.env` and they
+win over the default:
+
+```
+LAVALINK_HOST=your-node-host
+LAVALINK_PORT=2333
+LAVALINK_PASSWORD=your-node-password
+LAVALINK_SECURE=0
+```
+
+Use `LAVALINK_SECURE=1` only when the node is behind HTTPS/WSS
+(usually port 443); plain nodes use `0`.
 
 ## Safety
 

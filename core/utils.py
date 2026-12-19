@@ -299,7 +299,7 @@ async def defer(ctx: commands.Context, ephemeral: bool | None = None) -> None:
 
 
 def embed_to_layout(embeds, content=None, view=None, files=None):
-    """Render embeds SyntheX-style: Components V2 container, no embed box.
+    """Render panels Fery0zoon-style: Components V2 container, no embed box.
 
     Title becomes a ## heading, description/fields plain markdown inside
     a container with the embed colour as accent, footer as small text,

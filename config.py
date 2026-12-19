@@ -1,4 +1,9 @@
-"""Runtime configuration, loaded from environment / .env. No secrets in code."""
+"""Runtime configuration, loaded from environment / .env.
+
+The only credential in code is the shared public Lavalink node
+password (also in .env.example) so music works out of the box;
+set LAVALINK_* in .env to use your own node instead.
+"""
 from __future__ import annotations
 
 import os
@@ -54,6 +59,18 @@ class Settings:
     lavalink_port: int = _int(os.getenv("LAVALINK_PORT", "2333"), 2333)
     lavalink_password: str = os.getenv("LAVALINK_PASSWORD", "")
     lavalink_secure: bool = os.getenv("LAVALINK_SECURE", "0") in ("1", "true", "True")
+
+    def __post_init__(self) -> None:
+        # Default public Lavalink node: used only when .env sets no
+        # LAVALINK_HOST at all, so a fresh copy (or an old .env with
+        # the lines missing/empty) gets working music immediately.
+        # Any host set in .env wins completely, with its own
+        # port/password/secure values.
+        if not self.lavalink_host.strip():
+            self.lavalink_host = "lavalinkv4.serenetia.com"
+            self.lavalink_port = 443
+            self.lavalink_password = 'https://dsc.gg/ajidevserver'
+            self.lavalink_secure = True
     sync_on_start: bool = os.getenv("SYNC_ON_START", "1") not in ("0", "false", "False")
     status_texts: list[str] = field(
         default_factory=lambda: [
