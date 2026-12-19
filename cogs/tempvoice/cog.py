@@ -192,8 +192,8 @@ class TempVoiceCog(commands.Cog):
                 "🎙️-voice-panel", category=channel.category,
                 reason="TempVoice panel")
             await interface.send(
-                embed=_panel_embed(self.bot, ctx.guild),
-                view=TempVoicePanel(self))
+                embed=utils.customise_embed(_panel_embed(self.bot, ctx.guild)),
+                view=utils.customise_view(TempVoicePanel(self)))
         except Exception:
             pass
         await utils.ok(ctx, "🔊 TempVoice setup done",
