@@ -249,6 +249,10 @@ class MusicCog(commands.Cog):
                     return
                 player = guild.voice_client
                 if not player or not player.current:
+                    cfg = self.bot.db.get_config("music_config", guild_id, {})
+                    if cfg.get("queue"):
+                        cfg["queue"] = []
+                        self.bot.db.set_config("music_config", guild_id, cfg)
                     return
                 self._save_state(guild)
                 try:
@@ -330,7 +334,13 @@ class MusicCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        if wavelink is None or not self._connected:
+        if wavelink is None:
+            return
+        for _ in range(12):
+            if self._connected:
+                break
+            await asyncio.sleep(5)
+        if not self._connected:
             return
         for guild in self.bot.guilds:
             await self._restore(guild)
