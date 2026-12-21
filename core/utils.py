@@ -329,17 +329,24 @@ def embed_to_layout(embeds, content=None, view=None, files=None):
             content = None
         if embed.author and embed.author.name:
             items.append(ui.TextDisplay(f"-# {embed.author.name}"))
+        head = []
         if embed.title:
-            items.append(ui.TextDisplay(f"## {embed.title}"))
+            head.append(ui.TextDisplay(f"## {embed.title}"))
         if embed.description:
-            items.append(ui.TextDisplay(embed.description[:3500]))
+            head.append(ui.TextDisplay(embed.description[:3500]))
+        if head and embed.thumbnail and embed.thumbnail.url:
+            try:
+                items.append(ui.Section(
+                    *head, accessory=ui.Thumbnail(embed.thumbnail.url)))
+            except Exception:
+                items.extend(head)
+        else:
+            items.extend(head)
         for field in embed.fields:
             items.append(ui.TextDisplay(f"**{field.name}**\n{field.value}"[:1500]))
         gallery = []
         if embed.image and embed.image.url:
             gallery.append(discord.MediaGalleryItem(embed.image.url))
-        if embed.thumbnail and embed.thumbnail.url:
-            gallery.append(discord.MediaGalleryItem(embed.thumbnail.url))
         for f in all_files:
             gallery.append(discord.MediaGalleryItem(f"attachment://{f.filename}"))
         all_files = []

@@ -227,6 +227,8 @@ class MusicCog(commands.Cog):
             f"Volume: **{player.volume}** • Loop: **{loop_name}**\n"
             f"Requested by **{requester}** • 🔊 {player.channel.name}")
         embed = utils.make_embed(self.bot, 0, "🎵 Now Playing", desc)
+        if getattr(t, "artwork", None):
+            embed.set_thumbnail(url=t.artwork)
         return embed
 
     def _stop_updater(self, guild_id):
