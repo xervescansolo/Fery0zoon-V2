@@ -77,7 +77,8 @@ class MusicMenu(discord.ui.View):
         if player:
             player.queue.clear()
             await player.stop()
-            await player.disconnect()
+            if self.guild_id not in self.cog._247:
+                await player.disconnect()
         self.cog._stop_updater(self.guild_id)
         await interaction.response.edit_message(
             view=utils.embed_to_layout([utils.make_embed(
@@ -143,6 +144,7 @@ class MusicCog(commands.Cog):
         self._updaters = {}
         self._requesters = {}
         self._pos_base = {}
+        self._247 = set()
 
     async def cog_load(self):
         if wavelink is None or not settings.lavalink_host:
@@ -161,6 +163,7 @@ class MusicCog(commands.Cog):
         self._updaters = {}
         self._requesters = {}
         self._pos_base = {}
+        self._247 = set()
 
     async def _ready(self, ctx) -> bool:
         if wavelink is None:
@@ -247,6 +250,7 @@ class MusicCog(commands.Cog):
                 player = guild.voice_client
                 if not player or not player.current:
                     return
+                self._save_state(guild)
                 try:
                     await msg.edit(view=utils.embed_to_layout(
                         [self.menu_embed(guild)], None,
@@ -266,6 +270,70 @@ class MusicCog(commands.Cog):
             self._updaters[ctx.guild.id] = asyncio.create_task(
                 self._updater(ctx.guild.id))
         return msg
+
+
+    # ---- persistence: 24/7, volume, loop, queue survive restarts ----
+    def _save_state(self, guild):
+        try:
+            player = guild.voice_client
+            cfg = self.bot.db.get_config("music_config", guild.id, {})
+            cfg["stay247"] = guild.id in self._247
+            if player:
+                cfg["channel_id"] = player.channel.id if player.channel else None
+                cfg["volume"] = player.volume
+                cfg["loop"] = int(getattr(player.queue.mode, "value", 0))
+                tracks = []
+                if player.current:
+                    tracks.append({"uri": player.current.uri,
+                                   "title": player.current.title,
+                                   "position": int(player.position or 0)})
+                for t in list(player.queue)[:50]:
+                    tracks.append({"uri": t.uri, "title": t.title,
+                                   "position": 0})
+                cfg["queue"] = tracks
+            self.bot.db.set_config("music_config", guild.id, cfg)
+        except Exception:
+            pass
+
+    async def _restore(self, guild):
+        try:
+            cfg = self.bot.db.get_config("music_config", guild.id, {})
+            if not cfg.get("stay247") or not cfg.get("channel_id"):
+                return
+            channel = guild.get_channel(cfg["channel_id"])
+            if channel is None or guild.voice_client:
+                return
+            player = await channel.connect(cls=wavelink.Player)
+            player.autoplay = wavelink.AutoPlayMode.partial
+            player.inactive_timeout = None
+            self._247.add(guild.id)
+            volume = int(cfg.get("volume") or 70)
+            modes = [wavelink.QueueMode.normal, wavelink.QueueMode.loop,
+                     wavelink.QueueMode.loop_all]
+            player.queue.mode = modes[min(2, int(cfg.get("loop") or 0))]
+            first_position = 0
+            for item in cfg.get("queue") or []:
+                if not item.get("uri"):
+                    continue
+                found = await wavelink.Playable.search(item["uri"])
+                items = found.tracks if isinstance(
+                    found, wavelink.Playlist) else found
+                if items:
+                    await player.queue.put_wait(items[0])
+                    if not first_position:
+                        first_position = int(item.get("position") or 0)
+            if not player.queue.is_empty:
+                await player.play(player.queue.get(), volume=volume,
+                                  start=first_position)
+        except Exception:
+            pass
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        if wavelink is None or not self._connected:
+            return
+        for guild in self.bot.guilds:
+            await self._restore(guild)
 
     @hybrid_group(name="music", description="Music player (Lavalink)")
     async def music_group(self, ctx):
@@ -291,6 +359,7 @@ class MusicCog(commands.Cog):
         if not player.playing:
             await player.play(player.queue.get(), volume=70)
             await asyncio.sleep(1)
+        self._save_state(ctx.guild)
         await self._send_menu(ctx)
 
     @music_group.command(name="search", description="Search tracks without playing")
@@ -319,6 +388,10 @@ class MusicCog(commands.Cog):
             return
         player = await self._player(ctx)
         if player:
+            self._247.discard(ctx.guild.id)
+            cfg = self.bot.db.get_config("music_config", ctx.guild.id, {})
+            cfg.update({"stay247": False, "queue": []})
+            self.bot.db.set_config("music_config", ctx.guild.id, cfg)
             await player.disconnect()
             await utils.ok(ctx, "🎵 Left", "Disconnected and queue cleared.")
 
@@ -445,6 +518,11 @@ class MusicCog(commands.Cog):
         player = await self._player(ctx, connect=True)
         if player:
             player.inactive_timeout = None if enabled else 300
+            if enabled:
+                self._247.add(ctx.guild.id)
+            else:
+                self._247.discard(ctx.guild.id)
+            self._save_state(ctx.guild)
             await utils.ok(ctx, "🎵 24/7", f"Stay connected: **{enabled}**")
 
     @music_group.command(name="filter", description="Audio filter: bass, nightcore, vaporwave, reset")

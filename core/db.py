@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS modmail_config(guild_id INTEGER PRIMARY KEY, config T
 CREATE TABLE IF NOT EXISTS modmail_threads(
   id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER, user_id INTEGER,
   channel_id INTEGER DEFAULT 0, status TEXT DEFAULT 'open', created_at REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS music_config(guild_id INTEGER PRIMARY KEY, config TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS invites_config(guild_id INTEGER PRIMARY KEY, config TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS invite_counts(
   guild_id INTEGER, user_id INTEGER, regular INTEGER DEFAULT 0, left_count INTEGER DEFAULT 0,
@@ -325,7 +326,7 @@ class Database:
         "automod_config", "antinuke_config", "log_config", "ticket_config",
         "welcome_config", "automation_config", "tempvoice_config",
         "leveling_config", "applications_config", "suggestions_config",
-        "modmail_config", "invites_config",
+        "modmail_config", "invites_config", "music_config",
     }
 
     def get_config(self, table: str, guild_id: int, defaults: dict | None = None) -> dict:
