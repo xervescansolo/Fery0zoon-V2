@@ -132,6 +132,9 @@ CUSTOM_EMOJI_MAP = {
     "🌙": "afk", "💤": "afk", "🛡️": "shield_halved", "🤖": "robot",
     "📥": "inbox", "🏷️": "tag", "⏲️": "stopwatch", "🔐": "lock",
     "👢": "user_xmark", "🔇": "volume_xmark", "🎚️": "sliders",
+    "⏮️": "backward_step", "⏭️": "forward", "⏸️": "pause", "▶️": "play",
+    "⏹️": "stop", "🔀": "shuffle", "🔉": "volume_low", "🎵": "music",
+    "⏩": "forward", "⏪": "backward", "🎚️": "music", "🔴": "circle",
     "📌": "thumbtack", "🔁": "repeat", "⏰": "clock",
     "✏️": "pen_to_square", "✏": "pen_to_square", "🔤": "font",
     "🛠️": "screwdriver_wrench", "🛠": "screwdriver_wrench",
@@ -147,7 +150,10 @@ def customise_emojis(text: str) -> str:
     if not mapping:
         return text
     for uni, key in CUSTOM_EMOJI_MAP.items():
-        markup = mapping.get(key) or mapping.get(f"fery_{key}")
+        markup = (mapping.get(key) or mapping.get(f"fery_{key}")
+                  or mapping.get(f"fery_{key}_anim")
+                  or (mapping.get("fery_lastfm") if key == "music" else None)
+                  or (mapping.get("fery_volume_high") if key == "music" else None))
         if markup and uni in text:
             text = text.replace(uni + "\ufe0f", markup).replace(uni, markup)
     return text
@@ -257,7 +263,10 @@ def customise_view(view):
                 continue
             key = CUSTOM_EMOJI_MAP.get(str(emoji)) or CUSTOM_EMOJI_MAP.get(
                 str(emoji).rstrip("\ufe0f"))
-            markup = mapping.get(key) or mapping.get(f"fery_{key}") if key else None
+            markup = (mapping.get(key) or mapping.get(f"fery_{key}")
+                  or mapping.get(f"fery_{key}_anim")
+                  or (mapping.get("fery_lastfm") if key == "music" else None)
+                  or (mapping.get("fery_volume_high") if key == "music" else None)) if key else None
             if markup:
                 try:
                     item.emoji = discord.PartialEmoji.from_str(markup)

@@ -1,7 +1,11 @@
 """Music via a Lavalink server (wavelink). No node = honest message."""
 from __future__ import annotations
 
+import asyncio
+import time
 import random
+
+import discord
 
 from discord.ext import commands
 
@@ -15,12 +19,130 @@ except Exception:  # pragma: no cover
     wavelink = None
 
 
+def _fmt_ms(ms):
+    sec = max(0, int(ms or 0) // 1000)
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def _progress_bar(position, length, width=18):
+    if not length:
+        return "🔴 LIVE"
+    ratio = max(0.0, min(1.0, (position or 0) / length))
+    filled = int(ratio * width)
+    return "🟨" * filled + "⬛" * (width - filled)
+
+
+class MusicMenu(discord.ui.View):
+    """Stylish music control menu with custom emojis."""
+
+    def __init__(self, cog, guild_id):
+        super().__init__(timeout=None)
+        self.cog = cog
+        self.guild_id = guild_id
+
+    def _player(self, interaction):
+        return interaction.guild.voice_client if interaction.guild else None
+
+    async def _refresh(self, interaction):
+        embed = self.cog.menu_embed(interaction.guild)
+        await interaction.response.edit_message(
+            view=utils.embed_to_layout(
+                [embed], None, MusicMenu(self.cog, self.guild_id)))
+
+    @discord.ui.button(label="Back", emoji="⏮️", style=discord.ButtonStyle.secondary, custom_id="fery_music:back", row=0)
+    async def back_b(self, interaction, button):
+        player = self._player(interaction)
+        if player and player.current:
+            await player.seek(0)
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Pause/Resume", emoji="⏸️", style=discord.ButtonStyle.primary, custom_id="fery_music:pause", row=0)
+    async def pause_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            await player.pause(not player.paused)
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Skip", emoji="⏭️", style=discord.ButtonStyle.secondary, custom_id="fery_music:skip", row=0)
+    async def skip_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            await player.skip(force=True)
+            await asyncio.sleep(1)
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger, custom_id="fery_music:stop", row=0)
+    async def stop_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            player.queue.clear()
+            await player.stop()
+            await player.disconnect()
+        self.cog._stop_updater(self.guild_id)
+        await interaction.response.edit_message(
+            view=utils.embed_to_layout([utils.make_embed(
+                self.cog.bot, interaction.user.id, "🎵 Music stopped",
+                "Queue cleared and disconnected.")]))
+
+    @discord.ui.button(label="Shuffle", emoji="🔀", style=discord.ButtonStyle.secondary, custom_id="fery_music:shuffle", row=1)
+    async def shuffle_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            tracks = list(player.queue)
+            random.shuffle(tracks)
+            player.queue.clear()
+            for t in tracks:
+                player.queue.put(t)
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Loop", emoji="🔁", style=discord.ButtonStyle.secondary, custom_id="fery_music:loop", row=1)
+    async def loop_b(self, interaction, button):
+        player = self._player(interaction)
+        if player and wavelink is not None:
+            order = [wavelink.QueueMode.normal, wavelink.QueueMode.loop,
+                     wavelink.QueueMode.loop_all]
+            idx = order.index(player.queue.mode) if player.queue.mode in order else 0
+            player.queue.mode = order[(idx + 1) % len(order)]
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Vol +", emoji="🔊", style=discord.ButtonStyle.secondary, custom_id="fery_music:volup", row=1)
+    async def volup_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            await player.set_volume(min(150, player.volume + 10))
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Vol -", emoji="🔉", style=discord.ButtonStyle.secondary, custom_id="fery_music:voldown", row=1)
+    async def voldown_b(self, interaction, button):
+        player = self._player(interaction)
+        if player:
+            await player.set_volume(max(0, player.volume - 10))
+        await self._refresh(interaction)
+
+    @discord.ui.button(label="Queue", emoji="📜", style=discord.ButtonStyle.secondary, custom_id="fery_music:queue", row=2)
+    async def queue_b(self, interaction, button):
+        player = self._player(interaction)
+        lines = []
+        if player:
+            lines = [f"**{i}.** {t.title} — {t.author}"
+                     for i, t in enumerate(list(player.queue)[:10], 1)]
+        await interaction.response.send_message(
+            embed=utils.customise_embed(utils.make_embed(
+                self.cog.bot, interaction.user.id, "🎵 Queue",
+                "\n".join(lines) or "Queue is empty.")),
+            ephemeral=True)
+
+
 class MusicCog(commands.Cog):
     category = "Music"
 
     def __init__(self, bot):
         self.bot = bot
         self._connected = False
+        self._menus = {}
+        self._updaters = {}
+        self._requesters = {}
+        self._pos_base = {}
 
     async def cog_load(self):
         if wavelink is None or not settings.lavalink_host:
@@ -35,6 +157,10 @@ class MusicCog(commands.Cog):
             self._connected = True
         except Exception:
             self._connected = False
+        self._menus = {}
+        self._updaters = {}
+        self._requesters = {}
+        self._pos_base = {}
 
     async def _ready(self, ctx) -> bool:
         if wavelink is None:
@@ -67,6 +193,78 @@ class MusicCog(commands.Cog):
             await utils.error(ctx, "Nothing is playing. Use `/music play`.")
         return player
 
+
+    def menu_embed(self, guild):
+        player = guild.voice_client if guild else None
+        if not player or not player.current:
+            return utils.make_embed(
+                self.bot, 0, "🎵 Music Menu",
+                "Nothing is playing. Use `/music play <song>`.")
+        t = player.current
+        now = time.monotonic()
+        base_pos, base_time, base_title = self._pos_base.get(
+            guild.id, (player.position, now, t.title))
+        if base_title != t.title or abs(player.position - base_pos) > 15000:
+            base_pos, base_time = player.position, now
+            self._pos_base[guild.id] = (base_pos, base_time, t.title)
+        elif player.paused:
+            base_pos, base_time = player.position, now
+            self._pos_base[guild.id] = (base_pos, base_time, t.title)
+        position = base_pos if player.paused else int(
+            base_pos + (now - base_time) * 1000)
+        if t.length:
+            position = min(position, t.length)
+        loop_name = {0: "Off", 1: "Track", 2: "Queue"}.get(
+            int(getattr(player.queue.mode, "value", 0)), "Off")
+        requester = self._requesters.get(guild.id, "—")
+        desc = (
+            f"**[{t.title}]({t.uri})**\n"
+            f"by **{t.author}**\n\n"
+            f"{_progress_bar(position, t.length)}\n"
+            f"**{_fmt_ms(position)} / {_fmt_ms(t.length)}**"
+            f"{'  ⏸️ Paused' if player.paused else ''}\n\n"
+            f"Queue: **{len(player.queue)} tracks** • "
+            f"Volume: **{player.volume}** • Loop: **{loop_name}**\n"
+            f"Requested by **{requester}** • 🔊 {player.channel.name}")
+        embed = utils.make_embed(self.bot, 0, "🎵 Now Playing", desc)
+        return embed
+
+    def _stop_updater(self, guild_id):
+        task = self._updaters.pop(guild_id, None)
+        if task:
+            task.cancel()
+
+    async def _updater(self, guild_id):
+        try:
+            while True:
+                await asyncio.sleep(5)
+                msg = self._menus.get(guild_id)
+                guild = self.bot.get_guild(guild_id)
+                if msg is None or guild is None:
+                    return
+                player = guild.voice_client
+                if not player or not player.current:
+                    return
+                try:
+                    await msg.edit(view=utils.embed_to_layout(
+                        [self.menu_embed(guild)], None,
+                        MusicMenu(self, guild_id)))
+                except Exception:
+                    return
+        except asyncio.CancelledError:
+            return
+
+    async def _send_menu(self, ctx):
+        msg = await utils.reply(
+            ctx, embed=self.menu_embed(ctx.guild),
+            view=MusicMenu(self, ctx.guild.id))
+        if msg is not None:
+            self._menus[ctx.guild.id] = msg
+            self._stop_updater(ctx.guild.id)
+            self._updaters[ctx.guild.id] = asyncio.create_task(
+                self._updater(ctx.guild.id))
+        return msg
+
     @hybrid_group(name="music", description="Music player (Lavalink)")
     async def music_group(self, ctx):
         from core.help_ui import send_category
@@ -74,6 +272,7 @@ class MusicCog(commands.Cog):
 
     @music_group.command(name="play", description="Play a song or playlist")
     async def play(self, ctx, *, query: str):
+        await utils.defer(ctx)
         if not await self._ready(ctx):
             return
         player = await self._player(ctx, connect=True)
@@ -82,19 +281,19 @@ class MusicCog(commands.Cog):
         tracks = await wavelink.Playable.search(query)
         if not tracks:
             return await utils.error(ctx, "No results found for that search.")
+        self._requesters[ctx.guild.id] = ctx.author.display_name
         if isinstance(tracks, wavelink.Playlist):
-            added = await player.queue.put_wait(tracks)
-            await utils.ok(ctx, "🎵 Playlist added",
-                           f"**{tracks.name}** — {added} tracks queued.")
+            await player.queue.put_wait(tracks)
         else:
-            track = tracks[0]
-            await player.queue.put_wait(track)
-            await utils.ok(ctx, "🎵 Queued", f"**{track.title}** by {track.author}")
+            await player.queue.put_wait(tracks[0])
         if not player.playing:
             await player.play(player.queue.get(), volume=70)
+            await asyncio.sleep(1)
+        await self._send_menu(ctx)
 
     @music_group.command(name="search", description="Search tracks without playing")
     async def search(self, ctx, *, query: str):
+        await utils.defer(ctx)
         if not await self._ready(ctx):
             return
         tracks = await wavelink.Playable.search(query)
@@ -169,9 +368,7 @@ class MusicCog(commands.Cog):
         player = await self._player(ctx)
         if not player or not player.current:
             return await utils.ok(ctx, "🎵 Now playing", "Nothing is playing.")
-        t = player.current
-        await utils.ok(ctx, "🎵 Now playing",
-                       f"**{t.title}** by {t.author}\n{t.uri or ''}")
+        await self._send_menu(ctx)
 
     @music_group.command(name="volume", description="Set volume 0-150")
     async def volume(self, ctx, amount: int):
@@ -285,4 +482,6 @@ class MusicCog(commands.Cog):
 
 
 async def setup(bot):
-    await bot.add_cog(MusicCog(bot))
+    cog = MusicCog(bot)
+    await bot.add_cog(cog)
+    bot.add_view(MusicMenu(cog, 0))
